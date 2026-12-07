@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<!--
+  Shell del APK (Capacitor): página delgada que embebe el cliente público del
+  CDN en un iframe (modelo landing) — así el cliente se actualiza sin
+  recompilar el APK. Antes del iframe se elige idioma (ES/EN); la elección se
+  recuerda (localStorage bb.appLang). El iframe lleva ?app=1 para que
+  isNativeApp() detecte la app en Android E iOS (en iOS el UA no trae "wv").
+
+  Splash estilo Dofus Touch: arte de fondo (lobby del CDN) oscurecido +
+  logo grande + barra de carga con brillo abajo. El mismo backdrop sirve
+  para el selector de idioma y para la pantalla de carga.
+-->
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate, max-age=0" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <title>BoomBang</title>
+    <meta name="theme-color" content="#00456E" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <link rel="apple-touch-icon" sizes="180x180" href="//static.boombang.tv/resources/favicon/apple-icon-180x180.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="//static.boombang.tv/resources/favicon/favicon-32x32.png">
+    <link rel="shortcut icon" href="//static.boombang.tv/resources/favicon.ico" type="image/x-icon">
+    <style>
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #002A5D; overflow: hidden;
+                     touch-action: manipulation; overscroll-behavior: none; }
+        #bb-client { position: absolute; inset: 0; width: 100%; height: 100%; border: none; display: none; }
+
+        /* ── Backdrop compartido (splash + selector de idioma): arte del
+           lobby oscurecido con viñeta azul, como el splash de Dofus. ── */
+        .bb-splash { position: absolute; inset: 0; display: none; flex-direction: column;
+                     align-items: center; justify-content: space-between;
+                     background: #002A5D; font-family: system-ui, -apple-system, sans-serif;
+                     padding: max(24px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+                     box-sizing: border-box; }
+        .bb-splash::before { content: ""; position: absolute; inset: 0;
+                     background: url("https://static.boombang.tv/html_static_prod/images/flowerpower/flowerpoweraniv12.png") center / cover no-repeat; }
+        .bb-splash::after { content: ""; position: absolute; inset: 0;
+                     background: linear-gradient(180deg, rgba(0, 24, 54, 0.55) 0%, rgba(0, 42, 93, 0.35) 45%, rgba(0, 20, 46, 0.82) 100%); }
+        .bb-splash > * { position: relative; z-index: 1; }
+
+        .bb-logo { width: min(300px, 72vw); margin-top: 6vh;
+                   filter: drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55)); }
+
+        /* Selector de idioma */
+        .bb-langs { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; }
+        .bb-title { color: #fff; font-weight: 800; font-size: 19px; margin-bottom: 18px; text-align: center;
+                    text-shadow: 0 2px 4px rgba(0,0,0,.6); }
+        .bb-lang { cursor: pointer; -webkit-tap-highlight-color: transparent;
+                   display: flex; flex-direction: column; align-items: center; gap: 8px;
+                   background: rgba(0, 42, 93, 0.72); border: 3px solid rgba(255,255,255,.4);
+                   border-radius: 18px; padding: 16px 26px; color: #fff; font-weight: 800; font-size: 17px;
+                   min-width: 120px; transition: transform .1s ease, background .15s ease;
+                   backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px); }
+        .bb-lang:active { transform: translateY(1px); background: rgba(0, 84, 160, 0.85); }
+        .bb-flag { font-size: 40px; line-height: 1; }
+
+        /* Barra de carga estilo Dofus: pista oscura + relleno con brillo
+           deslizante (indeterminada: el load del iframe no da progreso). */
+        .bb-loadbox { width: min(420px, 84vw); display: none; flex-direction: column; align-items: center; gap: 10px; }
+        .bb-loadtext { color: #cfeaff; font-weight: 700; font-size: 14px; text-shadow: 0 1px 3px rgba(0,0,0,.7);
+                       letter-spacing: .4px; }
+        .bb-bar { width: 100%; height: 16px; border-radius: 999px; overflow: hidden;
+                  background: rgba(0, 12, 28, 0.75); border: 2px solid rgba(120, 200, 255, 0.45);
+                  box-shadow: inset 0 2px 5px rgba(0,0,0,.6); }
+        .bb-bar-fill { height: 100%; width: 40%; border-radius: 999px;
+                       background: linear-gradient(180deg, #66d0ff 0%, #17b7ff 55%, #0084da 100%);
+                       box-shadow: 0 0 12px rgba(70, 190, 255, 0.8);
+                       animation: bb-slide 1.15s ease-in-out infinite; }
+        @keyframes bb-slide { 0% { margin-left: -40%; } 100% { margin-left: 100%; } }
+    </style>
+</head>
+<body>
+    <!-- Splash / selector de idioma (mismo backdrop). -->
+    <div id="bb-splash" class="bb-splash">
+        <img class="bb-logo" src="//static.boombang.tv/resources/img/logo/logo.webp?2" alt="BoomBang" onerror="this.style.display='none'">
+
+        <div id="bb-lang-box" style="display:none">
+            <div class="bb-title">Elige tu idioma / Choose your language</div>
+            <div class="bb-langs">
+                <div class="bb-lang" data-lang="es"><span class="bb-flag">🇪🇸</span><span>Español</span></div>
+                <div class="bb-lang" data-lang="en"><span class="bb-flag">🇬🇧</span><span>English</span></div>
+            </div>
+        </div>
+
+        <div id="bb-loadbox" class="bb-loadbox">
+            <div class="bb-bar"><div class="bb-bar-fill"></div></div>
+            <div id="bb-loading-text" class="bb-loadtext">Cargando…</div>
+        </div>
+
+        <!-- Sin conexión: bilingüe (puede no haber idioma elegido aún). -->
+        <div id="bb-offline" style="display:none; flex-direction:column; align-items:center; gap:14px; text-align:center;">
+            <div class="bb-title" style="margin-bottom:0">
+                Sin conexión a internet<br>
+                <span style="font-weight:600; font-size:15px; opacity:.85">No internet connection</span>
+            </div>
+            <div id="bb-retry" class="bb-lang" style="min-width:160px; padding:12px 30px">Reintentar / Retry</div>
+        </div>
+    </div>
+
+    <iframe id="bb-client" allow="fullscreen; autoplay; clipboard-read; clipboard-write" allowfullscreen></iframe>
+
+    <script>
+        (function () {
+            var LANG_KEY = 'bb.appLang';
+            var splash = document.getElementById('bb-splash');
+            var langBox = document.getElementById('bb-lang-box');
+            var loadBox = document.getElementById('bb-loadbox');
+            var loadingText = document.getElementById('bb-loading-text');
+            var iframe = document.getElementById('bb-client');
+
+            function launch(lang) {
+                if (lang !== 'en') lang = 'es';
+                try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
+                document.documentElement.setAttribute('lang', lang);
+                if (loadingText) loadingText.textContent = lang === 'en' ? 'Loading…' : 'Cargando…';
+                if (langBox) langBox.style.display = 'none';
+                if (loadBox) loadBox.style.display = 'flex';
+
+                var cb = Date.now();
+                // ?app=1 → isNativeApp() detecta la app (Android e iOS).
+                var src = 'https://static.boombang.tv/betahtml5/index.html?app=1&lang=' + lang + '&cb=' + cb;
+                if (iframe) {
+                    iframe.addEventListener('load', function () {
+                        if (splash) splash.style.display = 'none';
+                        iframe.style.display = 'block';
+                    });
+                    iframe.setAttribute('src', src);
+                }
+                setTimeout(function () {
+                    if (splash) splash.style.display = 'none';
+                    if (iframe) iframe.style.display = 'block';
+                }, 60000);
+            }
+
+            if (splash) splash.style.display = 'flex';
+
+            var offlineBox = document.getElementById('bb-offline');
+            var retryBtn = document.getElementById('bb-retry');
+
+            function start() {
+                if (offlineBox) offlineBox.style.display = 'none';
+                // Idioma guardado → directo; si no, mostrar el selector.
+                var saved = null;
+                try { saved = localStorage.getItem(LANG_KEY); } catch (e) {}
+                if (saved === 'es' || saved === 'en') {
+                    launch(saved);
+                } else {
+                    if (langBox) langBox.style.display = 'block';
+                }
+            }
+
+            function showOffline() {
+                if (langBox) langBox.style.display = 'none';
+                if (loadBox) loadBox.style.display = 'none';
+                if (offlineBox) offlineBox.style.display = 'flex';
+            }
+
+            // Sonda de conectividad REAL (navigator.onLine miente con wifi
+            // sin internet): fetch chico al CDN con timeout.
+            function probe(cb) {
+                var done = false;
+                var t = setTimeout(function () { if (!done) { done = true; cb(false); } }, 8000);
+                fetch('https://static.boombang.tv/resources/favicon/favicon-32x32.png?cb=' + Date.now(),
+                      { mode: 'no-cors', cache: 'no-store' })
+                    .then(function () { if (!done) { done = true; clearTimeout(t); cb(true); } })
+                    .catch(function () { if (!done) { done = true; clearTimeout(t); cb(false); } });
+            }
+
+            function checkAndStart() {
+                if (navigator.onLine === false) { showOffline(); return; }
+                probe(function (ok) { ok ? start() : showOffline(); });
+            }
+
+            if (retryBtn) retryBtn.addEventListener('click', checkAndStart);
+            // Volvió la red (datos/wifi) → reintenta solo.
+            window.addEventListener('online', function () {
+                if (offlineBox && offlineBox.style.display !== 'none') checkAndStart();
+            });
+
+            var opts = document.querySelectorAll('#bb-lang-box .bb-lang');
+            for (var i = 0; i < opts.length; i++) {
+                opts[i].addEventListener('click', function () { launch(this.getAttribute('data-lang')); });
+            }
+
+            checkAndStart();
+        })();
+    </script>
+</body>
+</html>

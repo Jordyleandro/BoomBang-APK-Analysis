@@ -1,0 +1,11 @@
+{
+	"appId": "tv.boombang.app",
+	"appName": "BoomBang",
+	"webDir": "capacitor-www",
+	"android": {
+		"allowMixedContent": false
+	},
+	"server": {
+		"androidScheme": "https"
+	}
+}
